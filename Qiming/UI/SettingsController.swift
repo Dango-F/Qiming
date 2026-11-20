@@ -3,6 +3,7 @@ import ServiceManagement
 
 @MainActor final class SettingsController: NSWindowController, NSWindowDelegate {
     private let model: AppModel
+    private let updates: UpdateChecker
     private var observation: UUID?
     private var tabs: NSTabViewController!
     private var language = ""
@@ -15,10 +16,15 @@ import ServiceManagement
     private weak var notificationToggle: NSButton?
     private weak var notificationDetail: NSTextField?
     private weak var notificationSettingsButton: NSButton?
+    private weak var updateSection: NSView?
+    private weak var updateStatusLabel: NSTextField?
+    private weak var updateCheckButton: NSButton?
+    private weak var updateDownloadButton: NSButton?
     var onClose: (() -> Void)?
 
-    init(model: AppModel) {
+    init(model: AppModel, updates: UpdateChecker) {
         self.model = model
+        self.updates = updates
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 470),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init(window: window)
@@ -26,6 +32,7 @@ import ServiceManagement
         window.center(); window.isReleasedWhenClosed = false
         window.delegate = self
         build()
+        updates.onChange = { [weak self] in self?.updateCheckControls() }
         observation = model.observe { [weak self] in
             guard let self else { return }
             if self.language != Localization.language.rawValue { self.build() }
@@ -44,14 +51,19 @@ import ServiceManagement
     required init?(coder: NSCoder) { fatalError("init(coder:)") }
     func windowWillClose(_ notification: Notification) {
         if let observation { model.removeObserver(observation); self.observation = nil }
+        updates.onChange = nil
         previewWindow?.close(); previewWindow = nil
         onClose?()
     }
 
-    func present(page: Int = 0) {
+    func present(page: Int = 0, showUpdates: Bool = false) {
         build()
         tabs.selectedTabViewItemIndex = page
         showWindow(nil); NSApp.activate(ignoringOtherApps: true)
+        if showUpdates, let updateSection {
+            window?.contentView?.layoutSubtreeIfNeeded()
+            updateSection.scrollToVisible(updateSection.bounds)
+        }
         Task { await model.refresh(); await model.checkNotificationPermission() }
     }
 
@@ -161,13 +173,56 @@ import ServiceManagement
         add(row("shortcuts.toggle", UI.label("⌃⌥⌘ A", secondary: true)), to: stack)
         add(row("screen.off", UI.label("⌃⌥⌘ S", secondary: true)), to: stack)
         add(UI.divider(), to: stack)
+        add(updateControls(), to: stack)
+        add(UI.label(L("privacy.local"), size: 12, secondary: true, width: 540), to: stack)
+        return stack
+    }
+
+    private func updateControls() -> NSView {
+        let stack = UI.column(spacing: 10)
         let release = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
         let version = UI.label(release, size: 12, secondary: true)
         version.isSelectable = true
         version.setAccessibilityIdentifier("qiming.settings.version")
         add(row("app.version", version), to: stack)
-        add(UI.label(L("privacy.local"), size: 12, secondary: true, width: 540), to: stack)
+
+        let automatic = checkbox("updates.automatic", value: updates.automaticallyChecks) { [weak self] value in
+            self?.updates.automaticallyChecks = value
+        }
+        automatic.setAccessibilityIdentifier("qiming.settings.autoUpdates")
+        let check = ActionButton(L("updates.check")) { [weak updates] in
+            Task { await updates?.checkNow() }
+        }
+        check.setAccessibilityIdentifier("qiming.settings.checkForUpdates")
+        add(UI.row([automatic, UI.spacer(), check], spacing: 12), to: stack)
+
+        let status = UI.label("", size: 12, secondary: true, width: 520)
+        status.setAccessibilityIdentifier("qiming.settings.updateStatus")
+        let download = ActionButton(L("updates.download")) { [weak updates] in
+            if let url = updates?.releaseURL { NSWorkspace.shared.open(url) }
+        }
+        updateSection = stack
+        updateStatusLabel = status
+        updateCheckButton = check
+        updateDownloadButton = download
+        add(status, to: stack)
+        stack.addArrangedSubview(download)
+        updateCheckControls()
         return stack
+    }
+
+    private func updateCheckControls() {
+        let message: String
+        switch updates.state {
+        case .idle: message = L("updates.idle")
+        case .checking: message = L("updates.checking")
+        case .current: message = L("updates.current")
+        case .available: message = String(format: L("updates.available"), updates.availableVersion ?? "")
+        case .failed: message = L("updates.failed")
+        }
+        updateStatusLabel?.stringValue = message
+        updateCheckButton?.isEnabled = updates.state != .checking
+        updateDownloadButton?.isHidden = updates.releaseURL == nil
     }
 
     private func updateNotificationControls() {

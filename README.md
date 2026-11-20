@@ -85,6 +85,8 @@
 
 当前脚本生成的是 **Apple Development 签名的本机使用包**。对外分发需要另行完成 Developer ID 签名、公证和目标设备验证。完成分发准备后，可将安装包和校验文件作为 GitHub Releases 附件发布。
 
+「设置 → 通用」底部可以开启自动检查更新或立即检查。客户端读取 [GitHub Releases](https://github.com/Dango-F/Qiming/releases) 的最新正式发布。发布时用 `v<版本号>` 作为标签，并附上对应版本的 arm64 DMG 或使用包 ZIP，客户端才会提示下载新版。
+
 ## 已知限制
 
 - 合盖持续运行使用系统全局睡眠设置。会话期间，Apple 菜单中的「睡眠」可能变灰。结束会话后可恢复原设置。

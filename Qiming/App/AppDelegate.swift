@@ -11,6 +11,8 @@ import ServiceManagement
     private var settings: SettingsController?
     private var observation: UUID?
     private let shortcuts = Shortcuts()
+    private let updates = UpdateChecker()
+    private static let updateNoticeID = "qiming.update.available"
     private var shortcutObserver: NSObjectProtocol?
     private var previewWindow: NSWindow?
     private var menuLanguage = ""
@@ -97,6 +99,10 @@ import ServiceManagement
             panel.presentationChanged(true)
             previewWindow = window; NSApp.activate(ignoringOtherApps: true)
         } else {
+            updates.onAutomaticUpdateFound = { [weak self] version in
+                self?.notifyAvailableUpdate(version)
+            }
+            updates.startAutomaticChecks()
             if !UserDefaults.standard.bool(forKey: "loginDefaultConfigured") {
                 do {
                     if SMAppService.mainApp.status == .notRegistered {
@@ -220,14 +226,27 @@ import ServiceManagement
         else if model.isActive && model.power.thermal >= 1 { description += " · " + L("thermal.warm") }
         button.toolTip = description; button.setAccessibilityLabel(description)
     }
-    private func showSettings(page: Int = 0) {
+    private func showSettings(page: Int = 0, showUpdates: Bool = false) {
         cancelPanelPresentation()
         popover.performClose(nil)
         if settings == nil {
-            settings = SettingsController(model: model)
+            settings = SettingsController(model: model, updates: updates)
             settings?.onClose = { [weak self] in self?.settings = nil }
         }
-        settings?.present(page: page)
+        settings?.present(page: page, showUpdates: showUpdates)
+    }
+
+    private func notifyAvailableUpdate(_ version: String) {
+        let center = UNUserNotificationCenter.current()
+        Task {
+            let settings = await center.notificationSettings()
+            guard updates.automaticallyChecks, updates.availableVersion == version,
+                  settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+            let content = UNMutableNotificationContent()
+            content.title = String(format: L("updates.available"), version)
+            content.body = L("updates.notice.detail")
+            try? await center.add(UNNotificationRequest(identifier: Self.updateNoticeID, content: content, trigger: nil))
+        }
     }
     private func toggleQuickSession() {
         guard !model.busy else { return }
@@ -309,8 +328,11 @@ import ServiceManagement
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let action = response.actionIdentifier
+        let identifier = response.notification.request.identifier
         Task { @MainActor in
-            if action == "STOP" { await self.model.stop() }
+            if identifier == Self.updateNoticeID, action == UNNotificationDefaultActionIdentifier {
+                self.showSettings(showUpdates: true)
+            } else if action == "STOP" { await self.model.stop() }
             else if action == "SWITCH" { await self.model.start(.closed) }
         }
         completionHandler()
