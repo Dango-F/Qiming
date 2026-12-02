@@ -285,16 +285,13 @@ import ServiceManagement
     private func protectionPage() -> NSStackView {
         let stack = UI.column(spacing: 18)
         add(heading("protection", detail: "protection.subtitle"), to: stack)
-        add(checkbox("battery.allow", value: model.policy.allowBattery) { [weak self] value in
-            guard let self else { return }; var p = self.model.policy; p.allowBattery = value; self.model.policy = p
-        }, to: stack)
+        let policy = model.policy
         let levels = [10, 15, 20, 25, 30, 40, 50]
-        let battery = ClosurePopup(titles: levels.map { "\($0)%" }, index: levels.firstIndex(of: model.policy.minimumBattery) ?? 2) { [weak self] index in
+        let battery = ClosurePopup(titles: levels.map { "\($0)%" }, index: levels.firstIndex(of: policy.minimumBattery) ?? 2) { [weak self] index in
             guard let self else { return }; var p = self.model.policy; p.minimumBattery = levels[index]; self.model.policy = p
         }
-        battery.isEnabled = model.policy.endOnLowBattery
         battery.setAccessibilityIdentifier("qiming.protection.batteryThreshold")
-        let lowBattery = checkbox("battery.threshold", value: model.policy.endOnLowBattery) { [weak self, weak battery] value in
+        let lowBattery = checkbox("battery.threshold", value: policy.endOnLowBattery) { [weak self, weak battery] value in
             guard let self else { return }
             var policy = self.model.policy
             policy.endOnLowBattery = value
@@ -302,15 +299,29 @@ import ServiceManagement
             battery?.isEnabled = value
         }
         lowBattery.setAccessibilityIdentifier("qiming.protection.lowBattery")
+        let resume = checkbox("power.resume", value: policy.resumeOnPower) { [weak self] value in
+            guard let self else { return }; var p = self.model.policy; p.resumeOnPower = value; self.model.policy = p
+        }
+        let updatePowerOptions = { [weak lowBattery, weak battery, weak resume] (policy: ProtectionPolicy) in
+            lowBattery?.isEnabled = policy.allowBattery
+            lowBattery?.state = policy.allowBattery && policy.endOnLowBattery ? .on : .off
+            battery?.isEnabled = policy.allowBattery && policy.endOnLowBattery
+            resume?.isEnabled = !policy.allowBattery
+            resume?.state = !policy.allowBattery && policy.resumeOnPower ? .on : .off
+        }
+        let allowBattery = checkbox("battery.allow", value: policy.allowBattery) { [weak self] value in
+            guard let self else { return }
+            var policy = self.model.policy
+            policy.allowBattery = value
+            self.model.policy = policy
+            updatePowerOptions(policy)
+        }
+        updatePowerOptions(policy)
+        add(allowBattery, to: stack)
         let batteryRow = UI.row([lowBattery, UI.spacer(), battery], spacing: 16)
         batteryRow.alignment = .firstBaseline
         add(batteryRow, to: stack)
-        add(checkbox("power.pause", value: model.policy.pauseOnDisconnect) { [weak self] value in
-            guard let self else { return }; var p = self.model.policy; p.pauseOnDisconnect = value; self.model.policy = p
-        }, to: stack)
-        add(checkbox("power.resume", value: model.policy.resumeOnPower) { [weak self] value in
-            guard let self else { return }; var p = self.model.policy; p.resumeOnPower = value; self.model.policy = p
-        }, to: stack)
+        add(resume, to: stack)
         let reminders = [30, 60, 90, 120]
         let reminder = ClosurePopup(titles: reminders.map { "\($0) " + L("duration.minutes") },
                                     index: reminders.firstIndex(of: model.policy.reminderMinutes) ?? 1) { [weak self] index in

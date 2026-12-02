@@ -146,7 +146,7 @@ struct HelperCoreTests {
     }
     @Test func disconnectPausesAndRestoresGlobalState() async throws {
         let f = try Fixture(); f.power.power.onAC = true
-        var p = ProtectionPolicy(); p.pauseOnDisconnect = true; p.resumeOnPower = true
+        var p = ProtectionPolicy(); p.allowBattery = false; p.resumeOnPower = true
         _ = try await f.start(.always, policy: p)
         f.power.power.onAC = false
         let waiting = try await f.send(.status)

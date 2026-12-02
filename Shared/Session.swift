@@ -16,23 +16,26 @@ struct ProtectionPolicy: Codable, Equatable, Sendable {
     var allowBattery = true
     var endOnLowBattery = false
     var minimumBattery = 20
-    var pauseOnDisconnect = false
     var resumeOnPower = false
     var reminderMinutes = 60
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case allowBattery, endOnLowBattery, minimumBattery, pauseOnDisconnect, resumeOnPower, reminderMinutes
+        case allowBattery, endOnLowBattery, minimumBattery, resumeOnPower, reminderMinutes
     }
+
+    private enum LegacyCodingKeys: String, CodingKey { case pauseOnDisconnect }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        allowBattery = try values.decodeIfPresent(Bool.self, forKey: .allowBattery) ?? true
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        let allowed = try values.decodeIfPresent(Bool.self, forKey: .allowBattery) ?? true
+        let paused = try legacy.decodeIfPresent(Bool.self, forKey: .pauseOnDisconnect) ?? false
+        allowBattery = allowed && !paused
         // Existing preferences predate the opt-in switch; preserve their other settings.
         endOnLowBattery = try values.decodeIfPresent(Bool.self, forKey: .endOnLowBattery) ?? false
         minimumBattery = try values.decodeIfPresent(Int.self, forKey: .minimumBattery) ?? 20
-        pauseOnDisconnect = try values.decodeIfPresent(Bool.self, forKey: .pauseOnDisconnect) ?? false
         resumeOnPower = try values.decodeIfPresent(Bool.self, forKey: .resumeOnPower) ?? false
         reminderMinutes = try values.decodeIfPresent(Int.self, forKey: .reminderMinutes) ?? 60
     }
@@ -167,12 +170,11 @@ enum SessionRules {
         if power.thermal >= 2 { return .stop(.thermal) }
         if let deadline = session.deadline, deadline <= now { return .stop(.expired) }
         guard let onAC = power.onAC else { return .stop(.failure) }
-        if !onAC {
-            if session.policy.endOnLowBattery {
-                guard let battery = power.battery else { return .stop(.failure) }
-                if battery <= session.policy.minimumBattery { return .stop(.lowBattery) }
-            }
-            if !session.policy.allowBattery || session.policy.pauseOnDisconnect { return .waitForPower }
+        if onAC { return .run }
+        guard session.policy.allowBattery else { return .waitForPower }
+        if session.policy.endOnLowBattery {
+            guard let battery = power.battery else { return .stop(.failure) }
+            if battery <= session.policy.minimumBattery { return .stop(.lowBattery) }
         }
         return .run
     }

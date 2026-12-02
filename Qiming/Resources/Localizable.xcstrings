@@ -1179,13 +1179,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Power settings apply to the next session. Waiting preserves the original deadline. Keep-awake resumes only when automatic resume is enabled."
+            "value": "Power settings apply to the next session. With battery operation off, unplugging pauses the session and preserves its original deadline."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "电源与电量设置在下次会话生效。等待电源期间保留原结束时间；只有开启自动恢复才会重新施加保活。"
+            "value": "电源与电量设置在下次会话生效。关闭电池运行后，拔掉电源会暂停会话，并保留原结束时间。"
           }
         }
       }
@@ -1781,23 +1781,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "低于此电量时结束"
-          }
-        }
-      }
-    },
-    "power.pause": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pause when power disconnects"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "断开电源时暂停"
           }
         }
       }

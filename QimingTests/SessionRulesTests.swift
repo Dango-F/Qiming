@@ -258,21 +258,13 @@ struct SessionRulesTests {
     @Test func thermalProtectionStillRequestsExitWhenTimerExpiresSimultaneously() {
         #expect(SessionRules.evaluate(session(deadline: now), power: power(thermal: 3), now: now) == .stop(.thermal))
     }
-    @Test func lowBatteryStopsBeforeWaiting() {
+    @Test func acOnlyWaitsRegardlessOfStoredBatteryLimit() {
         var policy = ProtectionPolicy(); policy.allowBattery = false
         policy.endOnLowBattery = true
-        #expect(SessionRules.evaluate(session(policy: policy), power: power(ac: false, battery: 20), now: now) == .stop(.lowBattery))
+        #expect(SessionRules.evaluate(session(policy: policy), power: power(ac: false, battery: 20), now: now) == .waitForPower)
         #expect(SessionRules.evaluate(session(policy: policy), power: power(ac: false, battery: 21), now: now) == .waitForPower)
-    }
-    @Test func batteryPermissionAndDisconnectPauseAreIndependent() {
-        var policy = ProtectionPolicy()
-        policy.allowBattery = true
-        policy.pauseOnDisconnect = true
-        #expect(SessionRules.evaluate(session(policy: policy), power: power(ac: false), now: now) == .waitForPower)
-        policy.pauseOnDisconnect = false
-        #expect(SessionRules.evaluate(session(policy: policy), power: power(ac: false), now: now) == .run)
-        policy.allowBattery = false
-        #expect(SessionRules.evaluate(session(policy: policy), power: power(ac: false), now: now) == .waitForPower)
+        #expect(SessionRules.evaluate(session(policy: policy), power: power(ac: false, battery: nil), now: now) == .waitForPower)
+        #expect(SessionRules.evaluate(session(policy: policy), power: power(ac: true, battery: 10), now: now) == .run)
     }
     @Test func defaultPolicyRunsOnBattery() {
         #expect(SessionRules.evaluate(session(), power: power(ac: false), now: now) == .run)
@@ -294,18 +286,19 @@ struct SessionRulesTests {
         #expect(SessionRules.evaluate(next, power: power(ac: true, battery: 10), now: now) == .run)
         next.policy.endOnLowBattery = false
         #expect(SessionRules.evaluate(next, power: power(ac: false, battery: 10), now: now) == .run)
-        next.policy.pauseOnDisconnect = true
+        next.policy.allowBattery = false
         #expect(SessionRules.evaluate(next, power: power(ac: false, battery: 10), now: now) == .waitForPower)
     }
-    @Test func legacyProtectionPreferencesKeepTheirValuesAndDefaultToNoBatteryLimit() throws {
-        let data = Data(#"{"allowBattery":false,"minimumBattery":40,"pauseOnDisconnect":true,"resumeOnPower":true,"reminderMinutes":120}"#.utf8)
+    @Test func legacyPauseMigratesToACOnlyAndPreservesOtherPreferences() throws {
+        let data = Data(#"{"allowBattery":true,"minimumBattery":40,"pauseOnDisconnect":true,"resumeOnPower":true,"reminderMinutes":120}"#.utf8)
         var policy = try JSONDecoder().decode(ProtectionPolicy.self, from: data)
         #expect(!policy.endOnLowBattery && !policy.allowBattery && policy.minimumBattery == 40)
-        #expect(policy.pauseOnDisconnect && policy.resumeOnPower && policy.reminderMinutes == 120)
-        for enabled in [false, true] {
-            policy.endOnLowBattery = enabled
-            #expect(try JSONDecoder().decode(ProtectionPolicy.self, from: JSONEncoder().encode(policy)) == policy)
-        }
+        #expect(policy.resumeOnPower && policy.reminderMinutes == 120)
+        policy.allowBattery = true
+        policy.endOnLowBattery = true
+        let encoded = try JSONEncoder().encode(policy)
+        #expect(!String(decoding: encoded, as: UTF8.self).contains("pauseOnDisconnect"))
+        #expect(try JSONDecoder().decode(ProtectionPolicy.self, from: encoded) == policy)
     }
     @Test func displayAssertionsMatchLidPolicy() {
         #expect(!SessionRules.wantsDisplay(.system, lidClosed: false, manuallyOff: false))
